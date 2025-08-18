@@ -17,32 +17,24 @@ def simulate_one_frame(cfg: SystemConfig,
                        rng: np.random.Generator,
                        use_mmse_eq: bool = True,
                        use_lmmse_ch: bool = True) -> Tuple[int, int]:
-    # Bits → QAM
     k = cfg.bits_per_qam_symbol
     bits = rng.integers(0, 2, size=48 * k, dtype=np.uint8)
     data_syms = map_bits_to_qam_symbols(bits, M=cfg.qam_order)
     pilot_syms = np.array([1, 1, 1, 1], dtype=np.complex128)
 
-    # Modulate (one symbol)
     tx = ofdm_modulate_one_symbol(cfg, data_syms, pilot_syms, with_cp=True)
 
-    # Channel
     h = generate_rayleigh_channel_taps(cfg, num_taps=5, tau_rms_s=200e-9, rng=rng)
     y = apply_channel_time_domain(tx, h)
 
-    # Add noise for target Eb/N0
     sigma2 = compute_noise_variance_for_ebn0(cfg, tx, ebn0_db, bits_per_symbol=48 * k)
     y = add_awgn(y, sigma2, rng)
 
-    # Simple CP align (no sync drift here): take the middle of convolution output
-    # Equivalent of perfect timing for this phase
     start = (len(h) - 1)
     y_aligned = y[start: start + len(tx)]
 
-    # Demodulate
     data_rx, pilots_rx = ofdm_demodulate_one_symbol(cfg, y_aligned, has_cp=True)
 
-    # Channel estimation from pilots
     used_bins = np.array(cfg.data_subcarrier_indices + list(cfg.pilot_subcarrier_indices))
     pilot_bins = np.array(cfg.pilot_subcarrier_indices)
     Hp_ls = pilots_rx / pilot_syms
@@ -51,16 +43,13 @@ def simulate_one_frame(cfg: SystemConfig,
     else:
         H_used = interpolate_channel_ls(cfg, Hp_ls, pilot_bins, used_bins)
 
-    # Split back data/pilots estimates
     H_data = H_used[:48]
 
-    # Equalization
     if use_mmse_eq:
         X_hat = equalize_mmse(data_rx, H_data, noise_var=sigma2, Es=1.0)
     else:
         X_hat = equalize_zf(data_rx, H_data)
 
-    # Decisions and BER
     bits_hat = demap_qam_symbols_to_bits(X_hat, M=cfg.qam_order)
     bit_errors = int(np.sum(bits_hat != bits))
     return bit_errors, bits.size

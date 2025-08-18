@@ -12,18 +12,15 @@ from plots import plot_constellation
 
 
 def check_ifft_fft_roundtrip(cfg: SystemConfig, rng: np.random.Generator) -> bool:
-    # Generate one random OFDM symbol
     M = cfg.qam_order
     k = cfg.bits_per_qam_symbol
     bits = rng.integers(0, 2, size=48 * k, dtype=np.uint8)
     data_syms = map_bits_to_qam_symbols(bits, M=M)
-    pilot_syms = np.array([1, 1, 1, 1], dtype=np.complex128)  # BPSK pilots
+    pilot_syms = np.array([1, 1, 1, 1], dtype=np.complex128)
 
     x_cp = ofdm_modulate_one_symbol(cfg, data_syms, pilot_syms, with_cp=True)
-    # Perfect channel, CP removed correctly
     data_hat, pilot_hat = ofdm_demodulate_one_symbol(cfg, x_cp, has_cp=True)
 
-    # Decision: since there is no noise, demap should be error-free
     bits_hat = demap_qam_symbols_to_bits(data_hat, M=M)
     ber = np.mean(bits != bits_hat)
     print(f"- OFDM round-trip BER: {ber:.3e}")
@@ -31,7 +28,6 @@ def check_ifft_fft_roundtrip(cfg: SystemConfig, rng: np.random.Generator) -> boo
 
 
 def check_cp_handling(cfg: SystemConfig, rng: np.random.Generator) -> bool:
-    # Create a random symbol and prepend CP
     M = cfg.qam_order
     k = cfg.bits_per_qam_symbol
     bits = rng.integers(0, 2, size=48 * k, dtype=np.uint8)
@@ -40,12 +36,10 @@ def check_cp_handling(cfg: SystemConfig, rng: np.random.Generator) -> bool:
 
     x_cp = ofdm_modulate_one_symbol(cfg, data_syms, pilot_syms, with_cp=True)
 
-    # Reference window (remove CP at the nominal boundary)
     x_td_ref = x_cp[cfg.cp_len: cfg.cp_len + cfg.fft_size]
     X_ref = np.fft.fft(x_td_ref)
     data_ref, _ = extract_subcarriers(cfg, X_ref)
 
-    # Shift the FFT window start by 'shift' samples earlier (within CP)
     shift = cfg.cp_len // 2
     start = cfg.cp_len - shift
     end = start + cfg.fft_size
@@ -53,7 +47,6 @@ def check_cp_handling(cfg: SystemConfig, rng: np.random.Generator) -> bool:
     X_shift = np.fft.fft(x_td_shift)
     data_shift, _ = extract_subcarriers(cfg, X_shift)
 
-    # A right-circular shift of s samples yields phase exp(-j 2π k s / N)
     k_log = np.asarray(cfg.data_subcarrier_indices, dtype=float)
     phase = np.exp(-1j * 2 * np.pi * shift * k_log / cfg.fft_size)
     data_shift_expected = data_ref * phase
@@ -69,14 +62,12 @@ def check_preamble_properties(cfg: SystemConfig) -> bool:
     stf = generate_stf(cfg)
     ltf = generate_ltf(cfg)
 
-    # STF: 10 repeats of length 16 -> autocorrelation at lag 16 should be high
     L = 16
     P = np.sum(stf[L:] * np.conj(stf[:-L]))
     R = np.sum(np.abs(stf[:-L]) ** 2)
     M = (np.abs(P) ** 2) / (R ** 2)
     print(f"- STF Schmidl–Cox metric M (ideal high): {M:.3f}")
 
-    # LTF: two identical N-length symbols
     N = cfg.fft_size
     if ltf.size != 2 * N:
         print("- LTF length unexpected")

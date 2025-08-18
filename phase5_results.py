@@ -44,22 +44,18 @@ def cfo_residual_hist(cfg: SystemConfig, rng: np.random.Generator, trials: int =
     L = 16
     residuals_hz = []
     for _ in range(trials):
-        # Build preamble: STF + two LTF symbols with CP
         stf = generate_stf(cfg)
         ltf_tx = generate_ltf_tx(cfg)
         pre_pad = 32
         post_pad = 2 * (cfg.cp_len + cfg.fft_size)
         pre = np.concatenate([np.zeros(pre_pad, dtype=complex), stf, ltf_tx, np.zeros(post_pad, dtype=complex)])
-        # Apply CFO: fractional in [-0.4,0.4], integer in [-2,2]
         eps_frac = float(rng.uniform(-0.4, 0.4))
         eps_int = int(rng.integers(-2, 3))
         N = cfg.fft_size
         n = np.arange(pre.size, dtype=float)
         r = pre * np.exp(1j * 2 * np.pi * (eps_frac + eps_int) * n / N)
-        # Add light noise
         r += (np.sqrt(1e-4 / 2) * (rng.standard_normal(r.size) + 1j * rng.standard_normal(r.size)))
 
-        # Fractional CFO from STF
         P, R, M = sc_metric(r, L)
         d_peak = int(np.argmax(M))
         d0 = find_plateau_start(M, d_peak, threshold=0.9)
@@ -67,14 +63,11 @@ def cfo_residual_hist(cfg: SystemConfig, rng: np.random.Generator, trials: int =
         eps_hat_frac = estimate_fractional_cfo_from_P(P_sum, L=L, Nfft=N)
         r1 = correct_cfo_time_domain(r, eps_hat_frac, N)
 
-        # Integer CFO from LTF: we know exact insertion point after STF
         ltf_start_true = pre_pad + len(stf)
         r_ltf = r1[ltf_start_true: ltf_start_true + 2 * (cfg.cp_len + N)]
         m_hat = estimate_integer_cfo_via_ltf(cfg, r_ltf, search_range=3)
 
-        # Residual
         eps_res = (eps_frac + eps_int) - (eps_hat_frac + m_hat)
-        # Wrap to [-0.5,0.5)
         eps_res = ((eps_res + 0.5) % 1.0) - 0.5
         residuals_hz.append(eps_res * cfg.subcarrier_spacing_hz)
     return np.array(residuals_hz)
@@ -224,7 +217,7 @@ def main() -> None:
     save_plot(xb, [ber_meas, ber_awgn], ["Measured (Rayleigh)", "AWGN bound"], "Eb/N0 (dB)", "BER", "BER vs AWGN (64-QAM)", out4)
     print(f"- Saved: {out4}")
 
-    # 5) ICI vs Doppler (EVM sweep with static equalizer)
+    # 5) ICI vs Doppler (EVM sweep)
     dopplers = np.array([0, 25, 50, 75, 100, 150, 200, 300], dtype=float)
     evms = []
     for doppler in dopplers:

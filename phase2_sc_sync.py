@@ -18,22 +18,16 @@ from sync import (
 
 
 def synthesize_preamble_burst(cfg: SystemConfig, cfo_hz: float = 0.0, snr_db: float = 30.0) -> tuple[np.ndarray, int]:
-    """Create a receive-like preamble sequence: noise + CFO applied.
-
-    Returns (r, true_start_idx) where true_start_idx is where STF begins.
-    """
     rng = get_rng(cfg.rng_seed + 2)
     stf = generate_stf(cfg)
     pre_pad = 64
     post_pad = 64
     s = np.concatenate([np.zeros(pre_pad, dtype=np.complex128), stf, np.zeros(post_pad, dtype=np.complex128)])
 
-    # Apply CFO (time-domain rotation): exp(+j 2π f_off n / Fs) = exp(+j 2π (ε/N) n)
     n = np.arange(s.size, dtype=float)
     eps = cfo_hz / cfg.subcarrier_spacing_hz  # in subcarrier spacings
     s_cfo = s * np.exp(1j * 2 * np.pi * eps * n / cfg.fft_size)
 
-    # Add AWGN per complex dim with SNR per sample ~ snr_db (unit signal power where nonzero)
     noise_var = 10 ** (-snr_db / 10.0)
     w = (np.sqrt(noise_var / 2) * (rng.standard_normal(s.size) + 1j * rng.standard_normal(s.size)))
     r = s_cfo + w
@@ -72,8 +66,7 @@ def main() -> None:
 
     # Fractional CFO: average P(d) phase over plateau to reduce bias/noise
     d_start, d_end = region
-    # Trim 1L from each end to avoid boundary artifacts if possible
-    trim = 1  # now using new R(d), less trimming
+    trim = 1
     d0 = max(d_start + trim, d_start)
     d1 = max(d0, min(d_end - trim, d_end))
     P_sum = np.sum(P[d0:d1 + 1]) if d1 >= d0 else P[int(np.argmax(M))]

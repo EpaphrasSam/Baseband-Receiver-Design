@@ -20,14 +20,12 @@ def run_ber_oracle(cfg: SystemConfig, snrs_db: list[int], frames: int = 50, syms
         total_bits = 0
         for _ in range(frames):
             tx, bits_list, meta = build_tx_frame(cfg, syms_per_frame, rng)
-            # Channel
             from channel import generate_rayleigh_channel_taps
             h = generate_rayleigh_channel_taps(cfg, num_taps=5, tau_rms_s=200e-9, rng=rng)
             eps_frac = float(rng.uniform(-0.02, 0.02))
             eps_int = int(rng.integers(-1, 2))
             r, sigma2_t, ch_delay, eps_frac_true, eps_int_true = transmit_over_channel(cfg, tx, h, ebn0_db=snr_db, rng=rng, meta=meta, eps_frac=eps_frac, eps_int=eps_int)
 
-            # Oracle H on used bins
             H_true = np.fft.fft(h, n=cfg.fft_size)
             used_bins = np.array(cfg.data_subcarrier_indices + list(cfg.pilot_subcarrier_indices))
             H_true_used = H_true[np.mod(used_bins, cfg.fft_size)]

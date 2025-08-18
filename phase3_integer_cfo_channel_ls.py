@@ -10,16 +10,6 @@ from ofdm import remove_cyclic_prefix, extract_subcarriers, logical_indices_to_f
 
 
 def estimate_integer_cfo_via_ltf(cfg: SystemConfig, r_ltf: np.ndarray, search_range: int = 1) -> int:
-    """Estimate integer CFO using time-domain correlation between two LTF symbols.
-
-    Remove CP from each LTF symbol to obtain s1_td and s2_td (each length N).
-    Under CFO ε (in subcarrier spacings), the phase between corresponding samples
-    contains a rotation of 2π ε (N+CP)/N. Therefore:
-
-        ε_total ≈ (N / (2π (N+CP))) · angle( Σ_n s2[n] · conj(s1[n]) )
-
-    The integer CFO estimate is round(ε_total), clamped to [-search_range, +search_range].
-    """
     N = cfg.fft_size
     cp = cfg.cp_len
     # Support either 802.11a-style GI32 + two long symbols (size 32+2N) or two (CP+N) windows
@@ -58,9 +48,6 @@ def estimate_integer_cfo_via_ltf(cfg: SystemConfig, r_ltf: np.ndarray, search_ra
 
 
 def initial_channel_ls_from_ltf(cfg: SystemConfig, r_ltf: np.ndarray, eps_int: int) -> np.ndarray:
-    """After integer CFO correction, compute LS channel estimate H_k from LTF.
-
-    Assumes LTF transmitted with unit values on used subcarriers."""
     N = cfg.fft_size
     cp = cfg.cp_len
     if r_ltf.size == 32 + 2 * N:

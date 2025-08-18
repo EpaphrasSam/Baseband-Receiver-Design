@@ -24,7 +24,6 @@ def fine_align_ltf(cfg: SystemConfig, r: np.ndarray, coarse_start: int) -> int:
             continue
         x1 = np.fft.fft(seg1[Ncp:])
         x2 = np.fft.fft(seg2[Ncp:])
-        # Coherent energy across used bins
         val = float(np.sum(np.abs(x1[used_bins % N] + x2[used_bins % N])))
         if val > best_val:
             best_val = val
@@ -43,7 +42,6 @@ def main() -> None:
     post_pad = 4 * (cfg.cp_len + N)
     df = cfg.subcarrier_spacing_hz
 
-    # Confusion matrix for integer CFO in {-1,0,1}
     idx = { -1: 0, 0: 1, 1: 2 }
     conf = np.zeros((3, 3), dtype=int)
     resid_list_hz = []
@@ -55,15 +53,12 @@ def main() -> None:
         ltf_tx = generate_ltf_tx(cfg)
         s = np.concatenate([np.zeros(pre_pad, dtype=np.complex128), stf, ltf_tx, np.zeros(post_pad, dtype=np.complex128)])
 
-        # True CFO
         eps_frac_true = float(rng.uniform(-0.02, 0.02))
         eps_int_true = int(rng.integers(-1, 2))
         n = np.arange(s.size, dtype=float)
         r = s * np.exp(1j * 2 * np.pi * (eps_frac_true + eps_int_true) * n / N)
-        # Light noise
         r += (np.sqrt(1e-6/2) * (rng.standard_normal(r.size) + 1j * rng.standard_normal(r.size)))
 
-        # S&C fractional CFO
         P, R, M = sc_metric(r, L)
         d_peak = int(np.argmax(M))
         d0 = find_plateau_start(M, d_peak, threshold=0.9)
@@ -71,26 +66,20 @@ def main() -> None:
         eps_frac_hat = estimate_fractional_cfo_from_P(P_sum, L=L, Nfft=N)
         r_frac = correct_cfo_time_domain(r, eps_frac_hat, N)
 
-        # LTF start is known in synthetic build: right after STF
         coarse = pre_pad + len(stf)
         ltf_start = coarse
         r_ltf = r_frac[ltf_start: ltf_start + 2 * (cfg.cp_len + N)]
 
-        # Integer CFO
         m_hat = estimate_integer_cfo_via_ltf(cfg, r_ltf, search_range=1)
 
-        # Residual
         eps_total_hat = eps_frac_hat + m_hat
         eps_res = (eps_frac_true + eps_int_true) - eps_total_hat
-        # wrap to [-0.5,0.5)
         eps_res = ((eps_res + 0.5) % 1.0) - 0.5
         resid_list_hz.append(eps_res * df)
 
-        # Update confusion
         if eps_int_true in idx and m_hat in idx:
             conf[idx[eps_int_true], idx[m_hat]] += 1
 
-        # LTF equality at selected offset (after frac correction, no int correction)
         seg1 = r_frac[ltf_start: ltf_start + (cfg.cp_len + N)]
         seg2 = r_frac[ltf_start + (cfg.cp_len + N): ltf_start + 2 * (cfg.cp_len + N)]
         X1 = np.fft.fft(seg1[cfg.cp_len:])
