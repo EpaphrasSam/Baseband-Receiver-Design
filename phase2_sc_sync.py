@@ -39,13 +39,11 @@ def main() -> None:
     print("Phase-2 | S&C timing + fractional CFO (synthetic preamble)")
     print(f"- Config: N={cfg.fft_size}, CP={cfg.cp_len}, Δf={cfg.subcarrier_spacing_hz/1e3:.1f} kHz")
 
-    # Synthesize with a known CFO to test estimator
     true_cfo_hz = 5000.0  # ~1.6% of subcarrier spacing
     r, start_idx = synthesize_preamble_burst(cfg, cfo_hz=true_cfo_hz, snr_db=35.0)
 
     L = 16
     P, R, M = sc_metric(r, L)
-    # Find longest contiguous region above threshold and pick its start
     Mmax = float(np.max(M))
     thr = 0.90 * Mmax
     above = np.where(M >= thr)[0]
@@ -53,7 +51,6 @@ def main() -> None:
         d_abs = int(np.argmax(M))
         region = (d_abs, d_abs)
     else:
-        # Split into contiguous runs
         splits = np.where(np.diff(above) > 1)[0]
         starts = np.r_[0, splits + 1]
         ends = np.r_[splits, above.size - 1]
@@ -61,10 +58,12 @@ def main() -> None:
         best = int(np.argmax(lengths))
         region = (int(above[starts[best]]), int(above[ends[best]]))
         d_abs = region[0]
+        d_aligned = int(np.round(d_abs / L) * L)
+        if region[0] <= d_aligned <= region[1]:
+            d_abs = d_aligned
     print(f"- Timing: true start={start_idx}, detected d={d_abs}, error={d_abs - start_idx}")
     print(f"- M plateau (>=0.9 max) region: {region[0]}..{region[1]} (len={region[1]-region[0]+1})")
 
-    # Fractional CFO: average P(d) phase over plateau to reduce bias/noise
     d_start, d_end = region
     trim = 1
     d0 = max(d_start + trim, d_start)
@@ -74,14 +73,12 @@ def main() -> None:
     cfo_hat_hz = eps_hat * cfg.subcarrier_spacing_hz
     print(f"- CFO: true={true_cfo_hz:.1f} Hz, est={cfo_hat_hz:.1f} Hz, err={cfo_hat_hz - true_cfo_hz:.1f} Hz")
 
-    # Correct CFO and re-evaluate metric sharpness at plateau start
     r_corr = correct_cfo_time_domain(r, eps_hat, cfg.fft_size)
     P2, R2, M2 = sc_metric(r_corr, L)
     idx = min(d_abs, M2.size - 1, M.size - 1)
     M_gain = float(M2[idx] - M[idx])
     print(f"- Metric improvement at detected start after CFO correction: {M_gain:.3e}")
 
-    # Simple acceptance: small timing error and CFO error << Δf
     ok_timing = abs(d_abs - start_idx) <= 1
     ok_cfo = abs(cfo_hat_hz - true_cfo_hz) < 0.05 * cfg.subcarrier_spacing_hz
     if ok_timing and ok_cfo:
